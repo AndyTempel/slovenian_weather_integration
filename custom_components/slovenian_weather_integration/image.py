@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections import deque
 
+import homeassistant.util.dt as dt_util
 from homeassistant.components.image import ImageEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -14,9 +15,10 @@ from homeassistant.helpers.update_coordinator import (
     CoordinatorEntity,
     DataUpdateCoordinator,
 )
-import homeassistant.util.dt as dt_util
 
+from .api_tracker import TrackedClientSession
 from .const import (
+    CONF_PROXY_URL,
     DOMAIN,
     EU_WEATHER_MAP_TODAY_URL,
     EU_WEATHER_MAP_TOMORROW_URL,
@@ -50,6 +52,9 @@ async def async_setup_entry(
 ) -> None:
     """Set up ARSO image entities (webcams + radar)."""
     modules = get_enabled_modules(entry)
+    session = TrackedClientSession(
+        async_get_clientsession(hass), proxy_url=entry.options.get(CONF_PROXY_URL)
+    )
     entities: list[ImageEntity] = []
 
     # --- Webcam images (all from WebcamCoordinator) ---
@@ -71,6 +76,7 @@ async def async_setup_entry(
                             ArsoWebcamImage(
                                 webcam_coord, entry, device,
                                 loc_name, direction,
+                                session=session,
                             )
                         )
 
@@ -87,6 +93,7 @@ async def async_setup_entry(
             entities.append(
                 ArsoRadarImage(
                     hass, entry, radar_device,
+                    session=session,
                     name="Radar",
                     unique_suffix="radar_current",
                     url=RADAR_CURRENT_URL,
@@ -96,6 +103,7 @@ async def async_setup_entry(
             entities.append(
                 ArsoRadarImage(
                     hass, entry, radar_device,
+                    session=session,
                     name="Radar animacija",
                     unique_suffix="radar_animation",
                     url=RADAR_ANIMATION_URL,
@@ -117,6 +125,7 @@ async def async_setup_entry(
             entities.append(
                 ArsoRadarImage(
                     hass, entry, eu_map_device,
+                    session=session,
                     name="Vremenska karta Evrope danes",
                     unique_suffix="eu_weather_map_today",
                     url=EU_WEATHER_MAP_TODAY_URL,
@@ -126,6 +135,7 @@ async def async_setup_entry(
             entities.append(
                 ArsoRadarImage(
                     hass, entry, eu_map_device,
+                    session=session,
                     name="Vremenska karta Evrope jutri",
                     unique_suffix="eu_weather_map_tomorrow",
                     url=EU_WEATHER_MAP_TOMORROW_URL,
@@ -159,6 +169,8 @@ class ArsoWebcamImage(
         device_info: DeviceInfo,
         location_name: str,
         direction: str,
+        *,
+        session: TrackedClientSession,
     ) -> None:
         """Initialize the webcam image entity."""
         super().__init__(coordinator)
@@ -166,6 +178,7 @@ class ArsoWebcamImage(
         # so ImageEntity.__init__ is never reached via MRO.
         self.access_tokens: deque[str] = deque([], 2)
         self.async_update_token()
+        self._session = session
         self._location_name = location_name
         self._direction = direction
         self._attr_name = f"Kamera {location_name} {WEBCAM_DIRECTIONS[direction]}"
@@ -189,9 +202,8 @@ class ArsoWebcamImage(
         url = self._get_image_url()
         if not url:
             return None
-        session = async_get_clientsession(self.hass)
         try:
-            async with session.get(url) as resp:
+            async with self._session.get(url) as resp:
                 if resp.status == 200:
                     return await resp.read()
                 _LOGGER.warning("Webcam HTTP %s for %s", resp.status, url)
@@ -210,8 +222,7 @@ class ArsoWebcamImage(
 class ArsoRadarImage(ImageEntity):
     """ARSO radar image (current or animation).
 
-    Radar images are public static URLs that don't need a coordinator —
-    they are fetched directly each time HA requests the image.
+    Radar images are fetched on demand from public static URLs.
     """
 
     _attr_has_entity_name = True
@@ -222,6 +233,7 @@ class ArsoRadarImage(ImageEntity):
         entry: ArsoConfigEntry,
         device_info: DeviceInfo,
         *,
+        session: TrackedClientSession,
         name: str,
         unique_suffix: str,
         url: str,
@@ -229,6 +241,7 @@ class ArsoRadarImage(ImageEntity):
     ) -> None:
         """Initialize the radar image entity."""
         super().__init__(hass)
+        self._session = session
         self._url = url
         self._attr_name = name
         self._attr_content_type = content_type
@@ -237,9 +250,8 @@ class ArsoRadarImage(ImageEntity):
 
     async def async_image(self) -> bytes | None:
         """Fetch the radar image bytes from ARSO."""
-        session = async_get_clientsession(self.hass)
         try:
-            async with session.get(self._url) as resp:
+            async with self._session.get(self._url) as resp:
                 if resp.status == 200:
                     data = await resp.read()
                     self._attr_image_last_updated = dt_util.utcnow()

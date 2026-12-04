@@ -6,21 +6,22 @@ import logging
 
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import aiohttp_client, config_validation as cv
+from homeassistant.helpers import aiohttp_client
+from homeassistant.helpers import config_validation as cv
 
 from .api_tracker import ApiTracker, TrackedClientSession
 from .const import (
+    CONF_PROXY_URL,
     DOMAIN,
     MODULE_AGROMETEO,
     MODULE_AIR_QUALITY,
     MODULE_AVALANCHE,
     MODULE_BIO_WEATHER,
-    MODULE_UTCI,
     MODULE_MOUNTAIN,
     MODULE_PLATFORMS,
-    MODULE_RADAR,
     MODULE_SKI,
     MODULE_TEXT_FORECAST,
+    MODULE_UTCI,
     MODULE_WARNINGS,
     MODULE_WEBCAMS,
     ArsoConfigEntry,
@@ -32,11 +33,11 @@ from .coordinator import (
     AirQualityCoordinator,
     ArsoDataUpdateCoordinator,
     AvalancheCoordinator,
-    UtciCoordinator,
     BioWeatherCoordinator,
     MountainForecastCoordinator,
     SkiResortCoordinator,
     TextForecastCoordinator,
+    UtciCoordinator,
     WarningsCoordinator,
     WebcamCoordinator,
 )
@@ -51,18 +52,19 @@ async def async_setup_entry(
 ) -> bool:
     """Set up Slovenian Weather Integration from a config entry."""
     modules = get_enabled_modules(entry)
+    proxy_url = entry.options.get(CONF_PROXY_URL)
     _LOGGER.debug(
-        "Setting up ARSO entry %s (%s). Enabled modules: %s. Options: %s",
+        "Setting up ARSO entry %s (%s). Enabled modules: %s. Proxy configured: %s",
         entry.entry_id,
         entry.data.get("location"),
         {k: v for k, v in modules.items() if v},
-        dict(entry.options),
+        bool(proxy_url),
     )
 
-    # Wrap the shared session to track API request counts per domain
+    # Apply entry-specific routing while sharing Home Assistant's session.
     tracker = ApiTracker()
     raw_session = aiohttp_client.async_get_clientsession(hass)
-    session = TrackedClientSession(raw_session, tracker)
+    session = TrackedClientSession(raw_session, tracker, proxy_url=proxy_url)
 
     # Weather coordinator is always created
     coordinator = ArsoDataUpdateCoordinator(hass, entry, session=session)

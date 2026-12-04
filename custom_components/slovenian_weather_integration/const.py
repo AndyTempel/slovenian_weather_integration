@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 DOMAIN = "slovenian_weather_integration"
 DEFAULT_NAME = "ARSO Vreme"
+CONF_PROXY_URL = "proxy_url"
 
 # Webcam image base URL
 WEBCAM_BASE_URL = (

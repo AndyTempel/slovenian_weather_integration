@@ -111,7 +111,7 @@ class ApiTracker:
 class _TrackedContextManager:
     """Async context manager wrapper that records requests in ApiTracker."""
 
-    __slots__ = ("_cm", "_url", "_tracker", "_entered")
+    __slots__ = ("_cm", "_entered", "_tracker", "_url")
 
     def __init__(self, cm, url: str, tracker: ApiTracker) -> None:
         self._cm = cm
@@ -135,23 +135,35 @@ class _TrackedContextManager:
 
 
 class TrackedClientSession:
-    """Wrapper around aiohttp.ClientSession that counts requests per domain.
+    """Wrap aiohttp GET requests for tracking and per-entry ARSO proxy routing.
 
     Only intercepts ``.get()`` (the only HTTP method this integration uses).
     All other attributes are delegated to the underlying session.
     """
 
-    __slots__ = ("_session", "_tracker")
+    __slots__ = ("_proxy_url", "_session", "_tracker")
 
-    def __init__(self, session, tracker: ApiTracker) -> None:
+    def __init__(
+        self,
+        session,
+        tracker: ApiTracker | None = None,
+        *,
+        proxy_url: str | None = None,
+    ) -> None:
         self._session = session
         self._tracker = tracker
+        self._proxy_url = proxy_url
 
     def get(self, url, **kwargs):
-        """Wrap session.get() with request tracking."""
-        return _TrackedContextManager(
-            self._session.get(url, **kwargs), url, self._tracker
-        )
+        """Route ARSO requests through the configured proxy and track if enabled."""
+        if self._proxy_url:
+            host = (urlparse(str(url)).hostname or "").rstrip(".")
+            if host == "arso.gov.si" or host.endswith(".arso.gov.si"):
+                kwargs["proxy"] = self._proxy_url
+        request = self._session.get(url, **kwargs)
+        if self._tracker is None:
+            return request
+        return _TrackedContextManager(request, str(url), self._tracker)
 
     def __getattr__(self, name):
         """Delegate everything else to the real session."""

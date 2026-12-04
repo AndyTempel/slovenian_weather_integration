@@ -47,7 +47,7 @@ This integration is **not** an official integration of the Slovenian Environment
 
 ## Features
 
-ARSO Weather v2.0.1 provides 12 modules:
+ARSO Weather provides 12 modules:
 
 | # | Module | Description |
 |---|--------|-------------|
@@ -94,9 +94,10 @@ ARSO Weather v2.0.1 provides 12 modules:
 
 1. Go to **Settings** > **Devices & Services**.
 2. Click **Add Integration** and search for **ARSO Weather**.
-3. **Step 1 -- Location**: Select a weather station from the list of 174 available locations.
-4. **Step 2 -- Modules**: Choose which modules to enable. The Weather module is always active.
-5. **Conditional steps** (shown only for selected modules):
+3. **Connection** — Enter a proxy URL or leave the field blank for a direct connection.
+4. **Location** — Select a weather station from the list of 174 available locations.
+5. **Modules** — Choose which modules to enable. The Weather module is always active.
+6. **Conditional steps** (shown only for selected modules):
    - **Webcam locations** -- select stations with webcam images
    - **Mountain regions** -- choose from 8 mountain forecast regions
    - **Ski resorts** -- select ski resorts to monitor
@@ -104,11 +105,17 @@ ARSO Weather v2.0.1 provides 12 modules:
    - **Air quality stations** -- select from 23 air quality monitoring stations
    - **UTCI stations** -- choose from 13 thermal comfort stations
    - **Avalanche regions** -- select alpine regions for avalanche danger bulletin (EAWS)
-6. Weather Warnings are automatically configured based on your location's coordinates (region auto-detection).
+7. Weather Warnings are automatically configured based on your location's coordinates (region auto-detection).
 
 You can reconfigure modules at any time via **Configure** on the integration entry. Multiple locations can be added as separate entries.
 
 **Important**: Global modules (Text Forecast, Bio-Weather, Mountain, Ski Resorts, Radar, Agrometeo, Air Quality, UTCI, Avalanche) provide national data. Only one config entry should enable each global module.
+
+### Optional ARSO proxy
+
+Set **Proxy URL** during setup or open **Settings** > **Devices & Services** > **ARSO Weather** > **Configure** for an existing entry. Clear the field to restore direct requests. The setting is per entry and applies to station discovery, polling, and image downloads to `arso.gov.si` and its subdomains. If the proxy is unavailable, those requests fail without falling back to a direct connection.
+
+For Gluetun, enable its HTTP proxy with `HTTPPROXY=on` and enter `http://gluetun:8888` if Home Assistant can resolve that name and reach the port. If Home Assistant runs on a separate host, use a reachable address and published port, such as `http://192.168.1.10:8888`. For proxy authentication, include URL-encoded credentials as `http://user:password@gluetun:8888`. [Gluetun HTTP proxy documentation](https://github.com/qdm12/gluetun-wiki/blob/main/setup/options/http-proxy.md)
 
 ---
 

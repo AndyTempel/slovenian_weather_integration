@@ -2,6 +2,16 @@
     "config": {
         "step": {
             "user": {
+                "title": "Povezava z ARSO",
+                "description": "Nastavite posredniški strežnik za zahteve do ARSO ali pustite polje prazno za neposredno povezavo.",
+                "data": {
+                    "proxy_url": "URL posredniškega strežnika (neobvezno)"
+                },
+                "data_description": {
+                    "proxy_url": "URL posredniškega strežnika HTTP ali HTTPS, na primer http://gluetun:8888."
+                }
+            },
+            "location": {
                 "title": "ARSO Vreme",
                 "description": "Izberite lokacijo ARSO vremenske postaje.",
                 "data": {
@@ -76,6 +86,7 @@
             }
         },
         "error": {
+            "invalid_proxy_url": "Vnesite veljaven URL posredniškega strežnika HTTP ali HTTPS.",
             "cannot_connect": "Povezava z ARSO API ni uspela.",
             "invalid_location_data": "Neveljavni podatki o lokacijah iz ARSO.",
             "no_locations_found": "Lokacije niso bile najdene.",
@@ -89,9 +100,10 @@
     "options": {
         "step": {
             "init": {
-                "title": "ARSO Vreme - Moduli",
+                "title": "Nastavitve ARSO Vreme",
                 "description": "Omogočite ali onemogočite module. Vremenska napoved je vedno omogočena.",
                 "data": {
+                    "proxy_url": "URL posredniškega strežnika (neobvezno)",
                     "webcams": "Spletne kamere",
                     "text_forecast": "Besedilna napoved (TTS)",
                     "bio_weather": "Biovreme (UV, cvetni prah)",
@@ -103,6 +115,9 @@
                     "utci": "UTCI (toplotni občutek)",
                     "avalanche": "Snežni plazovi (EAWS)",
                     "warnings": "Vremenska opozorila"
+                },
+                "data_description": {
+                    "proxy_url": "URL posredniškega strežnika HTTP ali HTTPS. Za neposredno povezavo počistite polje."
                 }
             },
             "webcam_locations": {
@@ -154,6 +169,9 @@
                     "avalanche_regions": "Območja za plazove"
                 }
             }
+        },
+        "error": {
+            "invalid_proxy_url": "Vnesite veljaven URL posredniškega strežnika HTTP ali HTTPS."
         }
     }
 }

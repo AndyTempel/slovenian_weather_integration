@@ -2,6 +2,16 @@
     "config": {
         "step": {
             "user": {
+                "title": "ARSO Weather Connection",
+                "description": "Set a proxy for ARSO requests or leave the field blank for a direct connection.",
+                "data": {
+                    "proxy_url": "Proxy URL (optional)"
+                },
+                "data_description": {
+                    "proxy_url": "HTTP or HTTPS proxy URL, for example http://gluetun:8888."
+                }
+            },
+            "location": {
                 "title": "ARSO Weather",
                 "description": "Select the ARSO weather station location.",
                 "data": {
@@ -76,6 +86,7 @@
             }
         },
         "error": {
+            "invalid_proxy_url": "Enter a valid HTTP or HTTPS proxy URL.",
             "cannot_connect": "Cannot connect to ARSO API.",
             "invalid_location_data": "Invalid location data received from ARSO.",
             "no_locations_found": "No locations found.",
@@ -89,9 +100,10 @@
     "options": {
         "step": {
             "init": {
-                "title": "ARSO Weather Modules",
+                "title": "ARSO Weather Settings",
                 "description": "Enable or disable modules. Weather is always enabled.",
                 "data": {
+                    "proxy_url": "Proxy URL (optional)",
                     "webcams": "Webcams",
                     "text_forecast": "Text Forecast (TTS)",
                     "bio_weather": "Bio-Weather (UV, Pollen)",
@@ -103,6 +115,9 @@
                     "utci": "UTCI (Thermal Comfort)",
                     "avalanche": "Avalanche Bulletin",
                     "warnings": "Weather Warnings"
+                },
+                "data_description": {
+                    "proxy_url": "HTTP or HTTPS proxy URL. Clear the field to restore a direct connection."
                 }
             },
             "webcam_locations": {
@@ -154,6 +169,9 @@
                     "avalanche_regions": "Avalanche Regions"
                 }
             }
+        },
+        "error": {
+            "invalid_proxy_url": "Enter a valid HTTP or HTTPS proxy URL."
         }
     }
 }

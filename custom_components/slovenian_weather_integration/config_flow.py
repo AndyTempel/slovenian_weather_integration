@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 from typing import Any
+from urllib.parse import urlsplit
 
 import voluptuous as vol
-
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_LOCATION
@@ -14,30 +14,33 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .api_tracker import TrackedClientSession
 from .arso_weather import ArsoWeather
 from .arso_weather.agrometeo_client import AGRO_STATIONS
 from .arso_weather.air_quality_client import AQ_STATIONS
-from .arso_weather.utci_client import UTCI_STATIONS
+from .arso_weather.avalanche_client import AVALANCHE_REGIONS
+from .arso_weather.client import ArsoApiError
 from .arso_weather.mountain_client import MOUNTAIN_REGIONS
 from .arso_weather.ski_client import SKI_RESORTS
-from .arso_weather.avalanche_client import AVALANCHE_REGIONS
-from .arso_weather.station_map import ALL_LOCATIONS, OBSERVATION_STATIONS
+from .arso_weather.station_map import ALL_LOCATIONS
+from .arso_weather.utci_client import UTCI_STATIONS
 from .arso_weather.webcam_stations import WEBCAM_STATIONS
 from .const import (
+    CONF_PROXY_URL,
     DOMAIN,
     GLOBAL_MODULES,
     MODULE_AGROMETEO,
     MODULE_AIR_QUALITY,
     MODULE_AVALANCHE,
     MODULE_BIO_WEATHER,
-    MODULE_UTCI,
     MODULE_MOUNTAIN,
     MODULE_RADAR,
     MODULE_SKI,
     MODULE_TEXT_FORECAST,
+    MODULE_UTCI,
     MODULE_WARNINGS,
-    MODULE_WEBCAMS,
     MODULE_WEATHER,
+    MODULE_WEBCAMS,
     get_enabled_modules,
 )
 
@@ -51,6 +54,29 @@ CONF_AGRO_STATIONS = "agro_stations"
 CONF_AQ_STATIONS = "aq_stations"
 CONF_UTCI_STATIONS = "utci_stations"
 CONF_AVALANCHE_REGIONS = "avalanche_regions"
+
+
+def _validate_proxy_url(value: str) -> str:
+    """Allow a blank URL or an HTTP(S) proxy with a host and optional port."""
+    value = value.strip()
+    if not value:
+        return ""
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError as err:
+        raise vol.Invalid("Invalid proxy URL") from err
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or any(char.isspace() for char in value)
+        or port == 0
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise vol.Invalid("Invalid proxy URL")
+    return value
 
 
 def _get_claimed_global_modules(
@@ -132,6 +158,7 @@ class ArsoWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         """Initialize."""
         self._location: str | None = None
+        self._proxy_url = ""
         self._modules: dict[str, bool] = {}
 
     @staticmethod
@@ -143,10 +170,32 @@ class ArsoWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Step 1: Location selection."""
+        """Collect the optional proxy before making any ARSO requests."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                self._proxy_url = _validate_proxy_url(user_input.get(CONF_PROXY_URL, ""))
+            except vol.Invalid:
+                errors[CONF_PROXY_URL] = "invalid_proxy_url"
+            else:
+                return await self.async_step_location()
+
+        schema = vol.Schema({vol.Optional(CONF_PROXY_URL): str})
+        return self.async_show_form(
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input),
+            errors=errors,
+        )
+
+    async def async_step_location(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Select a station using the chosen connection settings."""
         errors: dict[str, str] = {}
 
-        session = async_get_clientsession(self.hass)
+        session = TrackedClientSession(
+            async_get_clientsession(self.hass), proxy_url=self._proxy_url
+        )
         client = ArsoWeather(location_name="Ljubljana", session=session)
 
         locations: list[str] = []
@@ -161,7 +210,7 @@ class ArsoWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
             if not locations and "base" not in errors:
                 errors["base"] = "no_locations_found"
-        except Exception:
+        except (ArsoApiError, KeyError, TimeoutError, TypeError, ValueError):
             _LOGGER.warning(
                 "ARSO locations API unavailable, using station list fallback"
             )
@@ -179,19 +228,19 @@ class ArsoWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 return await self.async_step_modules()
 
         if errors and errors.get("base") != "invalid_selection":
-            return self.async_show_form(step_id="user", errors=errors)
+            return self.async_show_form(step_id="location", errors=errors)
 
         schema = vol.Schema(
             {vol.Required(CONF_LOCATION): vol.In(locations)}
         )
         return self.async_show_form(
-            step_id="user", data_schema=schema, errors=errors
+            step_id="location", data_schema=schema, errors=errors
         )
 
     async def async_step_modules(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Step 2: Module selection."""
+        """Select optional modules."""
         claimed = _get_claimed_global_modules(self.hass)
 
         if user_input is not None:
@@ -387,6 +436,8 @@ class ArsoWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         utci_selection = self._modules.pop("_utci_stations", [])
         avalanche_selection = self._modules.pop("_avalanche_regions", [])
         options: dict[str, Any] = {"modules": self._modules}
+        if self._proxy_url:
+            options[CONF_PROXY_URL] = self._proxy_url
         if ski_selection:
             options[CONF_SKI_RESORTS] = ski_selection
         if mountain_selection:
@@ -423,11 +474,12 @@ class ArsoWeatherConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class ArsoOptionsFlow(OptionsFlow):
-    """Handle options flow for ARSO Weather — module toggling."""
+    """Handle module and proxy settings for an existing ARSO Weather entry."""
 
     def __init__(self) -> None:
         """Initialize."""
         self._modules: dict[str, bool] = {}
+        self._proxy_url = ""
         self._webcam_done = False
         self._mountain_done = False
         self._ski_done = False
@@ -444,14 +496,27 @@ class ArsoOptionsFlow(OptionsFlow):
             self.hass, exclude_entry_id=self.config_entry.entry_id
         )
 
+        errors: dict[str, str] = {}
         if user_input is not None:
-            self._modules = _extract_modules(user_input, claimed)
-            return await self._next_options_step()
+            try:
+                self._proxy_url = _validate_proxy_url(user_input.get(CONF_PROXY_URL, ""))
+            except vol.Invalid:
+                errors[CONF_PROXY_URL] = "invalid_proxy_url"
+            else:
+                self._modules = _extract_modules(user_input, claimed)
+                return await self._next_options_step()
 
-        current = get_enabled_modules(self.config_entry)
+        defaults = (
+            get_enabled_modules(self.config_entry) if user_input is None else user_input
+        )
+        schema = _build_module_schema(claimed, defaults=defaults).extend(
+            {vol.Optional(CONF_PROXY_URL): str}
+        )
+        suggested = self.config_entry.options if user_input is None else user_input
         return self.async_show_form(
             step_id="init",
-            data_schema=_build_module_schema(claimed, defaults=current),
+            data_schema=self.add_suggested_values_to_schema(schema, suggested),
+            errors=errors,
         )
 
     async def _next_options_step(self) -> ConfigFlowResult:
@@ -475,6 +540,8 @@ class ArsoOptionsFlow(OptionsFlow):
     def _save_options(self) -> ConfigFlowResult:
         """Save collected options."""
         options: dict[str, Any] = {"modules": self._modules}
+        if self._proxy_url:
+            options[CONF_PROXY_URL] = self._proxy_url
         if self._modules.get(MODULE_WEBCAMS):
             options[CONF_WEBCAM_LOCATIONS] = self._modules.pop(
                 "_webcam_locations",
